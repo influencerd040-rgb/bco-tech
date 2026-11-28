@@ -1650,6 +1650,39 @@ COMMIT;
           showToast(`Pedido guardado. Total: RD$${total.toFixed(2)}`);
         };
 
+        // Inversión de un pedido: costo de cada artículo; lo que no tenga costo lo escribe el administrador
+        const orderInvestment = (o) => {
+          let known = 0;
+          const missing = [];
+          const items = Array.isArray(o.items) ? o.items : [];
+          items.forEach(item => {
+            const name = String(item.product?.name || 'Artículo').trim();
+            let match = products.find(p => p.id === item.product?.id);
+            if (!match) {
+              // Producto borrado: se usa uno con el mismo nombre solo si todos tienen el mismo costo
+              const same = products.filter(p => String(p.name).trim().toLowerCase() === name.toLowerCase() && Number(p.cost) > 0);
+              if (same.length && same.every(p => Number(p.cost) === Number(same[0].cost))) match = same[0];
+            }
+            if (match && Number(match.cost) > 0) known += Number(match.cost) * Number(item.quantity || 1);
+            else missing.push(name);
+          });
+          if (!items.length) missing.push('Pedido sin artículos');
+          const typed = o.special_cost !== null && o.special_cost !== undefined;
+          const complete = !missing.length || typed;
+          return { missing, complete, cost: known + (missing.length && typed ? Number(o.special_cost) : 0) };
+        };
+
+        const saveSpecialCost = async (event, order) => {
+          event.preventDefault();
+          const value = String(new FormData(event.currentTarget).get('cost') || '').replace(',', '.').trim();
+          if (value !== '' && !(Number(value) >= 0)) return showToast('Escribe un costo válido.');
+          const special_cost = value === '' ? null : Number(value);
+          const { data, error } = await supabaseClient.from('orders').update({ special_cost }).eq('id', order.id).select('id');
+          if (error || !data?.length) return showToast('No se pudo guardar el costo. Intenta de nuevo.');
+          setOrders(prev => prev.map(o => o.id === order.id ? { ...o, special_cost } : o));
+          showToast('Costo guardado.');
+        };
+
         const updateOrderStatus = async (id, status) => {
           const { error } = await supabaseClient.from('orders').update({ status }).eq('id', id);
           if (error) return showToast(`No se pudo cambiar el estado: ${error.message}`);
@@ -2908,9 +2941,35 @@ COMMIT;
                           <input type="search" value={soldSearch} onChange={e => setSoldSearch(e.target.value)} placeholder="Buscar cliente, teléfono, producto o fecha" aria-label="Buscar en vendidos" className="w-full bg-[#0A0D14] text-gray-100 border border-gray-700 rounded-xl px-3 py-3 text-base sm:text-xs" />
                         )}
                         {adminTab === 'sold' && (
-                          <div data-testid="total-vendido" className="p-4 rounded-2xl bg-[#0A0D14] border border-[#8CFF00]/60">
-                            <p className="text-[11px] uppercase font-bold text-gray-400">{soldSearch.trim() ? 'Total de lo encontrado' : 'Total vendido (entregados)'}</p>
-                            <p className="text-xl font-black font-display text-[#8CFF00]">RD${shownOrders.reduce((n, o) => n + Number(o.total || 0), 0).toFixed(2)}</p>
+                          <div data-testid="total-vendido" className="p-4 rounded-2xl bg-[#0A0D14] border border-[#8CFF00]/60 space-y-3">
+                            {(() => {
+                              const rows = shownOrders.map(o => ({ total: Number(o.total || 0), ...orderInvestment(o) }));
+                              const sum = (list, key) => list.reduce((n, r) => n + r[key], 0);
+                              const done = rows.filter(r => r.complete), pending = rows.filter(r => !r.complete);
+                              const invested = sum(done, 'cost'), profit = sum(done, 'total') - invested;
+                              return (
+                                <>
+                                  <div>
+                                    <p className="text-[11px] uppercase font-bold text-gray-400">{soldSearch.trim() ? 'Total de lo encontrado' : 'Total vendido (entregados)'}</p>
+                                    <p className="text-xl font-black font-display text-white break-words">RD${sum(rows, 'total').toFixed(2)}</p>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-3 border-t border-gray-800 pt-3">
+                                    <div>
+                                      <p className="text-[11px] uppercase font-bold text-gray-400">Inversión</p>
+                                      <p data-testid="inversion-vendida" className="text-base font-black font-display text-amber-400 break-words">RD${invested.toFixed(2)}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[11px] uppercase font-bold text-gray-400">Ganancia neta</p>
+                                      <p data-testid="ganancia-neta" className={`text-base font-black font-display break-words ${profit < 0 ? 'text-red-400' : 'text-[#8CFF00]'}`}>RD${profit.toFixed(2)}</p>
+                                    </div>
+                                  </div>
+                                  {pending.length > 0 && (
+                                    <p data-testid="sin-costo" className="text-[11px] text-amber-400">Falta el costo en {pending.length} pedido(s) por RD${sum(pending, 'total').toFixed(2)}. No están contados en la inversión ni en la ganancia: escribe el costo dentro de cada uno.</p>
+                                  )}
+                                  <p className="text-[11px] text-gray-400">Ganancia = lo vendido menos lo que te costó, con los costos actuales de tus productos. No descuenta envíos ni otros gastos.</p>
+                                </>
+                              );
+                            })()}
                           </div>
                         )}
                     {adminTab === 'orders' && orders.some(o => o.status === 'Cancelado') && (
@@ -2971,6 +3030,23 @@ COMMIT;
                               );
                             })}
                           </div>
+                          {adminTab === 'sold' && (() => {
+                            const inv = orderInvestment(o);
+                            return (
+                              <div data-testid="costo-pedido" className="p-3 rounded-xl border border-gray-800 space-y-2">
+                                {inv.missing.length > 0 && (
+                                  <form key={String(o.special_cost)} onSubmit={e => saveSpecialCost(e, o)} className="space-y-1.5">
+                                    <label className="block text-amber-400 font-bold break-words">¿Cuánto te costó? {inv.missing.join(', ')}</label>
+                                    <div className="flex gap-2">
+                                      <input name="cost" type="number" inputMode="decimal" min="0" step="0.01" defaultValue={o.special_cost ?? ''} placeholder="Costo en RD$" aria-label={`Costo del pedido ${o.id}`} className="flex-1 min-w-0 bg-gray-800 text-gray-100 rounded-xl px-3 py-2 text-base sm:text-xs" />
+                                      <button type="submit" className="px-3 py-2 rounded-xl bg-[#8CFF00] text-black font-bold">Guardar</button>
+                                    </div>
+                                  </form>
+                                )}
+                                <p className="font-bold">{inv.complete ? <>Inversión: RD${inv.cost.toFixed(2)} • Ganancia: <span className={Number(o.total || 0) < inv.cost ? 'text-red-400' : 'text-[#8CFF00]'}>RD${(Number(o.total || 0) - inv.cost).toFixed(2)}</span></> : 'Ganancia: falta el costo'}</p>
+                              </div>
+                            );
+                          })()}
                           <button type="button" onClick={() => startOrderEdit(o)} className="w-full sm:w-auto px-3 py-2 rounded-xl border border-[#8CFF00]/60 text-[#8CFF00] font-bold">Editar pedido</button>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-800 pt-3">
                             <button type="button" onClick={() => generateInvoicePDF(o)} className="px-3 py-1.5 rounded-xl bg-[#0033FF] text-white font-bold">Descargar factura PDF</button>
