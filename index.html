@@ -1401,6 +1401,7 @@ COMMIT;
         const [orderEdit, setOrderEdit] = useState(null); // copia del pedido que se está editando
         const [addSearch, setAddSearch] = useState('');
         const [productSearch, setProductSearch] = useState('');
+        const [soldSearch, setSoldSearch] = useState('');
         const [discountDraft, setDiscountDraft] = useState('');
         const savingSplit = React.useRef(false);
         // Evita guardar el mismo producto varias veces por tocar Guardar mientras sube las fotos
@@ -1662,7 +1663,17 @@ COMMIT;
         const shopProducts = useMemo(() => products.map(p => withStoreDiscount(p, storeDiscount)), [products, storeDiscount]);
 
         // Los entregados viven en Vendidos; el resto en Pedidos
-        const shownOrders = orders.filter(o => (o.status === 'Entregado') === (adminTab === 'sold'));
+        const tabOrders = orders.filter(o => (o.status === 'Entregado') === (adminTab === 'sold'));
+        // En Vendidos se puede buscar por cliente, teléfono, número de pedido, producto, dirección, notas o fecha
+        const matchesSold = (o) => {
+          const items = (Array.isArray(o.items) ? o.items : []).map(i => `${i.product?.name || ''} ${i.product?.color || ''}`).join(' ');
+          const date = o.created_at ? new Date(o.created_at).toLocaleDateString('es-DO', { dateStyle: 'medium' }) : '';
+          const text = normalizeNlpText(`${o.id} ${o.customer_name || ''} ${o.phone || ''} ${o.address || ''} ${o.notes || ''} ${date} ${items}`);
+          const digits = soldSearch.replace(/\D/g, '');
+          const isPhone = /^[\d\s()+-]+$/.test(soldSearch.trim()) && digits.length >= 3;
+          return text.includes(normalizeNlpText(soldSearch)) || (isPhone && String(o.phone || '').replace(/\D/g, '').includes(digits));
+        };
+        const shownOrders = adminTab === 'sold' && soldSearch.trim() ? tabOrders.filter(matchesSold) : tabOrders;
 
         const filteredProducts = useMemo(() => {
           return shopProducts.filter(p => {
@@ -2894,8 +2905,11 @@ COMMIT;
                           </div>
                         )}
                         {adminTab === 'sold' && (
+                          <input type="search" value={soldSearch} onChange={e => setSoldSearch(e.target.value)} placeholder="Buscar cliente, teléfono, producto o fecha" aria-label="Buscar en vendidos" className="w-full bg-[#0A0D14] text-gray-100 border border-gray-700 rounded-xl px-3 py-3 text-base sm:text-xs" />
+                        )}
+                        {adminTab === 'sold' && (
                           <div data-testid="total-vendido" className="p-4 rounded-2xl bg-[#0A0D14] border border-[#8CFF00]/60">
-                            <p className="text-[11px] uppercase font-bold text-gray-400">Total vendido (entregados)</p>
+                            <p className="text-[11px] uppercase font-bold text-gray-400">{soldSearch.trim() ? 'Total de lo encontrado' : 'Total vendido (entregados)'}</p>
                             <p className="text-xl font-black font-display text-[#8CFF00]">RD${shownOrders.reduce((n, o) => n + Number(o.total || 0), 0).toFixed(2)}</p>
                           </div>
                         )}
@@ -2905,7 +2919,7 @@ COMMIT;
                       </button>
                     )}
                     {shownOrders.length === 0 ? (
-                          <p className="text-gray-400">{adminTab === 'sold' ? 'Aún no hay pedidos entregados.' : 'No hay pedidos pendientes.'}</p>
+                          <p className="text-gray-400">{adminTab === 'sold' ? (soldSearch.trim() && tabOrders.length ? 'No hay ventas con esa búsqueda.' : 'Aún no hay pedidos entregados.') : 'No hay pedidos pendientes.'}</p>
                         ) : (
                           <div className="space-y-3">
                             {shownOrders.map((o, idx) => (
