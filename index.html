@@ -143,6 +143,14 @@
       const RotateCcwIcon = ({ className }) => <Icon className={className} path='<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>' />;
 
       // Normalización de texto para NLP local (minúsculas, sin tildes ni signos)
+      // WhatsApp necesita el código de país: los números dominicanos (809, 829, 849) llevan un 1 delante
+      const waNumber = (value) => String(value || '').replace(/\D/g, '').replace(/^(?=8[024]9\d{7}$)/, '1');
+      const withWaNumbers = (cfg) => ({
+        ...cfg,
+        ...(cfg.whatsapp !== undefined ? { whatsapp: waNumber(cfg.whatsapp) } : {}),
+        ...(cfg.invoice_whatsapp !== undefined ? { invoice_whatsapp: waNumber(cfg.invoice_whatsapp) } : {})
+      });
+
       const normalizeNlpText = (str = '') =>
         String(str)
           .toLowerCase()
@@ -1523,7 +1531,7 @@ COMMIT;
             if (catData && catData.length > 0) setCategories(catData);
             const { data: setDb } = await client.from('store_settings').select('*').single();
             if (setDb) {
-              setSettings(prev => ({ ...prev, ...setDb, hero_image: setDb.hero_image || prev.hero_image }));
+              setSettings(prev => ({ ...prev, ...withWaNumbers(setDb), hero_image: setDb.hero_image || prev.hero_image }));
             }
             if (await isAdminSession(client)) {
               setAdminAuth(true);
@@ -1979,7 +1987,12 @@ COMMIT;
           if (lastConfirmedOrder) orderImage(lastConfirmedOrder.order).catch(() => {});
         }, [lastConfirmedOrder]);
 
-        const shareOrderPhoto = async (order) => {
+        const canSharePhotos = () => {
+          try { return Boolean(navigator.canShare?.({ files: [new File(['x'], 'pedido.jpg', { type: 'image/jpeg' })] })); }
+          catch { return false; }
+        };
+
+        const shareOrderPhoto = async (order, automatic = false) => {
           let file;
           try { file = await orderImage(order); }
           catch { return showToast('No se pudo crear la imagen del pedido. Intenta de nuevo.'); }
@@ -1987,9 +2000,10 @@ COMMIT;
             try { await navigator.share({ files: [file] }); return; }
             catch (err) {
               if (err.name === 'AbortError') return;
-              if (err.name === 'NotAllowedError') return showToast('Foto lista. Toca el botón otra vez.');
+              if (err.name === 'NotAllowedError') return automatic ? undefined : showToast('Foto lista. Toca el botón otra vez.');
             }
           }
+          if (automatic) return;
           const url = URL.createObjectURL(file);
           const a = document.createElement('a');
           a.href = url;
@@ -2251,8 +2265,8 @@ COMMIT;
           sendingRef.current = true;
           setIsSending(true);
           const orderId = 'ORD-' + String(Math.floor(Math.random() * 100000000)).padStart(8, '0');
-          const cleanMainWa = String(settings.whatsapp || '').replace(/\D/g, '');
-          const cleanInvoiceWa = String(settings.invoice_whatsapp || '').replace(/\D/g, '');
+          const cleanMainWa = waNumber(settings.whatsapp);
+          const cleanInvoiceWa = waNumber(settings.invoice_whatsapp);
 
           const newOrder = {
             id: orderId,
@@ -2284,7 +2298,12 @@ COMMIT;
           setIsCartOpen(false);
           sendingRef.current = false;
           setIsSending(false);
-          // Si el navegador bloquea la ventana, queda el botón de WhatsApp en la confirmación
+          if (canSharePhotos()) {
+            // Se manda solo la imagen del pedido: se intenta abrir el menú de compartir y queda el botón en la confirmación
+            shareOrderPhoto(newOrder, true);
+            return;
+          }
+          // Teléfonos o navegadores que no pueden compartir fotos: se envía el mensaje para no perder el pedido
           window.open(waUrl, '_blank');
           if (invoiceWaUrl && invoiceWaUrl !== waUrl) {
             setTimeout(() => window.open(invoiceWaUrl, '_blank'), 600);
@@ -2296,7 +2315,7 @@ COMMIT;
           e.preventDefault();
           if (!specialOrderForm.productName.trim() || !specialOrderForm.customerName.trim() || !specialOrderForm.phone.trim()) return;
           const orderId = 'ESP-' + String(Math.floor(Math.random() * 100000000)).padStart(8, '0');
-          const cleanMainWa = String(settings.whatsapp || '').replace(/\D/g, '');
+          const cleanMainWa = waNumber(settings.whatsapp);
           const estimatedTotal = parseFloat(specialOrderForm.budget) || 0;
 
           const specialOrder = {
@@ -2338,7 +2357,7 @@ COMMIT;
           e.preventDefault();
           if (!customForm.customerName.trim() || !customForm.phone.trim() || !customForm.details.trim()) return;
           const orderId = 'PER-' + String(Math.floor(Math.random() * 100000000)).padStart(8, '0');
-          const cleanMainWa = String(settings.whatsapp || '').replace(/\D/g, '');
+          const cleanMainWa = waNumber(settings.whatsapp);
 
           const customRecord = {
             id: orderId,
@@ -2557,7 +2576,7 @@ COMMIT;
           const { updated_at, store_discount, ...row } = cleanSettings;
           const { error } = await supabaseClient.from('store_settings').upsert([{ ...row, id: 1 }]);
           if (error) return showToast(`No se guardó: ${error.message}`);
-          setSettings(prev => ({ ...cleanSettings, hero_image: DEFAULT_SETTINGS.hero_image, store_discount: prev.store_discount }));
+          setSettings(prev => ({ ...withWaNumbers(cleanSettings), hero_image: DEFAULT_SETTINGS.hero_image, store_discount: prev.store_discount }));
           showToast('Ajustes guardados');
         };
 
@@ -3656,14 +3675,24 @@ COMMIT;
                 <div className="bg-white dark:bg-[#121824] border-2 border-[#8CFF00] rounded-3xl max-w-sm w-full p-6 space-y-4 relative text-xs">
                   <button onClick={() => setLastConfirmedOrder(null)} className="absolute top-4 right-4"><XIcon className="h-5 w-5" /></button>
                   <h3 className="text-base font-bold font-display">Factura #{lastConfirmedOrder.order.id}</h3>
-              <p className="font-bold">{lastConfirmedOrder.saved ? 'Pedido registrado.' : 'Aún no pudimos registrar el pedido.'} Envíalo también por WhatsApp con el botón.</p>
+                  <p className="font-bold">{lastConfirmedOrder.saved ? 'Pedido registrado.' : 'Aún no pudimos registrar el pedido.'} {canSharePhotos() ? 'Falta un paso: envía la foto de tu pedido.' : 'Envíalo también por WhatsApp con el botón.'}</p>
                   <p className="text-gray-400">Total: <span className="text-[#8CFF00] font-bold">RD${Number(lastConfirmedOrder.order.total).toFixed(2)}</span></p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button onClick={() => generateInvoicePDF(lastConfirmedOrder.order)} className="bg-[#0033FF] text-white font-bold py-2.5 rounded-xl uppercase">PDF</button>
-                    <a href={lastConfirmedOrder.waUrl} target="_blank" rel="noreferrer" className="bg-[#8CFF00] text-black font-extrabold py-2.5 rounded-xl uppercase text-center">WhatsApp</a>
-                  </div>
-                  <button type="button" onClick={() => shareOrderPhoto(lastConfirmedOrder.order)} className="w-full py-3 rounded-xl bg-green-600 text-white font-extrabold uppercase flex items-center justify-center gap-1.5">📷 Enviar foto del pedido</button>
-                  <p className="text-[11px] text-gray-400 text-center">Elige WhatsApp y luego el chat de BCO Tech.</p>
+                  {canSharePhotos() ? (
+                    <>
+                      <button type="button" onClick={() => shareOrderPhoto(lastConfirmedOrder.order)} className="w-full py-4 rounded-xl bg-green-600 text-white font-extrabold uppercase text-sm flex items-center justify-center gap-2"><WhatsAppIcon className="h-5 w-5" /> Enviar pedido por WhatsApp</button>
+                      <p className="text-[11px] text-gray-400 text-center">Se envía la foto de tu pedido. Elige WhatsApp y el chat de BCO Tech.</p>
+                      <p className="text-[11px] text-center">¿No te sale BCO Tech en la lista? <a href={`https://wa.me/${waNumber(settings.whatsapp)}`} target="_blank" rel="noreferrer" className="underline font-bold text-green-500">Abre su chat una vez</a>, vuelve aquí y toca el botón verde.</p>
+                      <button type="button" onClick={() => generateInvoicePDF(lastConfirmedOrder.order)} className="w-full bg-[#0033FF] text-white font-bold py-2.5 rounded-xl uppercase">Descargar factura PDF</button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button onClick={() => generateInvoicePDF(lastConfirmedOrder.order)} className="bg-[#0033FF] text-white font-bold py-2.5 rounded-xl uppercase">PDF</button>
+                        <a href={lastConfirmedOrder.waUrl} target="_blank" rel="noreferrer" className="bg-[#8CFF00] text-black font-extrabold py-2.5 rounded-xl uppercase text-center">WhatsApp</a>
+                      </div>
+                      <button type="button" onClick={() => shareOrderPhoto(lastConfirmedOrder.order)} className="w-full py-3 rounded-xl bg-green-600 text-white font-extrabold uppercase">📷 Descargar foto del pedido</button>
+                    </>
+                  )}
                 </div>
               </div>
             )}
