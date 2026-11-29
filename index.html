@@ -246,7 +246,7 @@
           auriculares: ['auricular', 'auriculares', 'audifono', 'audifonos', 'headset', 'cascos', 'anc', 'bluetooth', 'sonido'],
           teclados: ['teclado', 'teclados', 'mecanico', 'switches', 'rgb', 'keyboard', 'mouse', 'raton', 'mousepad', 'dpi', 'superlight', 'inalambrico'],
           accesorios: ['accesorio', 'accesorios', 'cable', 'soporte', 'hub'],
-          gadgets: ['gadget', 'gadgets', 'smart', 'inteligente', 'tech']
+          gadgets: ['bocina', 'bocinas', 'altavoz', 'parlante', 'speaker', 'gadget', 'gadgets']
         };
 
         let matchedCategoryId = null;
@@ -497,7 +497,7 @@
         { id: 'auriculares', name: 'Auriculares' },
         { id: 'teclados', name: 'Teclado y Mouse' },
         { id: 'accesorios', name: 'Accesorios' },
-        { id: 'gadgets', name: 'Gadgets' },
+        { id: 'gadgets', name: 'Bocinas' },
         { id: 'relojes', name: 'Relojes' },
         { id: 'covers', name: 'Covers' },
         { id: 'protectores', name: 'Protectores de pantalla' },
@@ -516,7 +516,7 @@
         whatsapp: '18098435918',
         invoice_whatsapp: '',
         hero_title: 'TECNOLOGÍA DE SIGUIENTE NIVEL',
-        hero_subtitle: 'Equípate con periféricos pro, accesorios y gadgets diseñados para rendir al máximo.',
+        hero_subtitle: 'Equípate con periféricos pro, accesorios y bocinas diseñados para rendir al máximo.',
         hero_image: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=1200&q=80',
         store_hours: 'Lunes a Sábado: 09:00 - 20:00 hs',
         custom_logo_url: '',
@@ -537,7 +537,7 @@ ALTER TABLE public.store_settings ADD COLUMN IF NOT EXISTS logo_pill_in_dark BOO
 ALTER TABLE public.store_settings ADD COLUMN IF NOT EXISTS store_discount NUMERIC NOT NULL DEFAULT 0 CHECK (store_discount >= 0 AND store_discount <= 90);
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS stock_discounted BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS color TEXT, ADD COLUMN IF NOT EXISTS phone_model TEXT;
-INSERT INTO public.categories (id, name) VALUES ('auriculares','Auriculares'), ('teclados','Teclado y Mouse'), ('accesorios','Accesorios'), ('gadgets','Gadgets'), ('relojes','Relojes'), ('covers','Covers'), ('protectores','Protectores de pantalla'), ('cargadores','Cargadores') ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.categories (id, name) VALUES ('auriculares','Auriculares'), ('teclados','Teclado y Mouse'), ('accesorios','Accesorios'), ('gadgets','Bocinas'), ('relojes','Relojes'), ('covers','Covers'), ('protectores','Protectores de pantalla'), ('cargadores','Cargadores') ON CONFLICT (id) DO NOTHING;
 
 -- Lista de administradores (nadie puede leerla ni cambiarla desde la web)
 CREATE TABLE IF NOT EXISTS public.admins (user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE);
