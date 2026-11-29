@@ -1987,12 +1987,7 @@ COMMIT;
           if (lastConfirmedOrder) orderImage(lastConfirmedOrder.order).catch(() => {});
         }, [lastConfirmedOrder]);
 
-        const canSharePhotos = () => {
-          try { return Boolean(navigator.canShare?.({ files: [new File(['x'], 'pedido.jpg', { type: 'image/jpeg' })] })); }
-          catch { return false; }
-        };
-
-        const shareOrderPhoto = async (order, automatic = false) => {
+        const shareOrderPhoto = async (order) => {
           let file;
           try { file = await orderImage(order); }
           catch { return showToast('No se pudo crear la imagen del pedido. Intenta de nuevo.'); }
@@ -2000,10 +1995,9 @@ COMMIT;
             try { await navigator.share({ files: [file] }); return; }
             catch (err) {
               if (err.name === 'AbortError') return;
-              if (err.name === 'NotAllowedError') return automatic ? undefined : showToast('Foto lista. Toca el botón otra vez.');
+              if (err.name === 'NotAllowedError') return showToast('Foto lista. Toca el botón otra vez.');
             }
           }
-          if (automatic) return;
           const url = URL.createObjectURL(file);
           const a = document.createElement('a');
           a.href = url;
@@ -2298,12 +2292,7 @@ COMMIT;
           setIsCartOpen(false);
           sendingRef.current = false;
           setIsSending(false);
-          if (canSharePhotos()) {
-            // Se manda solo la imagen del pedido: se intenta abrir el menú de compartir y queda el botón en la confirmación
-            shareOrderPhoto(newOrder, true);
-            return;
-          }
-          // Teléfonos o navegadores que no pueden compartir fotos: se envía el mensaje para no perder el pedido
+          // Si el navegador bloquea la ventana, queda el botón de WhatsApp en la confirmación
           window.open(waUrl, '_blank');
           if (invoiceWaUrl && invoiceWaUrl !== waUrl) {
             setTimeout(() => window.open(invoiceWaUrl, '_blank'), 600);
@@ -3675,24 +3664,14 @@ COMMIT;
                 <div className="bg-white dark:bg-[#121824] border-2 border-[#8CFF00] rounded-3xl max-w-sm w-full p-6 space-y-4 relative text-xs">
                   <button onClick={() => setLastConfirmedOrder(null)} className="absolute top-4 right-4"><XIcon className="h-5 w-5" /></button>
                   <h3 className="text-base font-bold font-display">Factura #{lastConfirmedOrder.order.id}</h3>
-                  <p className="font-bold">{lastConfirmedOrder.saved ? 'Pedido registrado.' : 'Aún no pudimos registrar el pedido.'} {canSharePhotos() ? 'Falta un paso: envía la foto de tu pedido.' : 'Envíalo también por WhatsApp con el botón.'}</p>
+              <p className="font-bold">{lastConfirmedOrder.saved ? 'Pedido registrado.' : 'Aún no pudimos registrar el pedido.'} Envíalo también por WhatsApp con el botón.</p>
                   <p className="text-gray-400">Total: <span className="text-[#8CFF00] font-bold">RD${Number(lastConfirmedOrder.order.total).toFixed(2)}</span></p>
-                  {canSharePhotos() ? (
-                    <>
-                      <button type="button" onClick={() => shareOrderPhoto(lastConfirmedOrder.order)} className="w-full py-4 rounded-xl bg-green-600 text-white font-extrabold uppercase text-sm flex items-center justify-center gap-2"><WhatsAppIcon className="h-5 w-5" /> Enviar pedido por WhatsApp</button>
-                      <p className="text-[11px] text-gray-400 text-center">Se envía la foto de tu pedido. Elige WhatsApp y el chat de BCO Tech.</p>
-                      <p className="text-[11px] text-center">¿No te sale BCO Tech en la lista? <a href={`https://wa.me/${waNumber(settings.whatsapp)}`} target="_blank" rel="noreferrer" className="underline font-bold text-green-500">Abre su chat una vez</a>, vuelve aquí y toca el botón verde.</p>
-                      <button type="button" onClick={() => generateInvoicePDF(lastConfirmedOrder.order)} className="w-full bg-[#0033FF] text-white font-bold py-2.5 rounded-xl uppercase">Descargar factura PDF</button>
-                    </>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button onClick={() => generateInvoicePDF(lastConfirmedOrder.order)} className="bg-[#0033FF] text-white font-bold py-2.5 rounded-xl uppercase">PDF</button>
-                        <a href={lastConfirmedOrder.waUrl} target="_blank" rel="noreferrer" className="bg-[#8CFF00] text-black font-extrabold py-2.5 rounded-xl uppercase text-center">WhatsApp</a>
-                      </div>
-                      <button type="button" onClick={() => shareOrderPhoto(lastConfirmedOrder.order)} className="w-full py-3 rounded-xl bg-green-600 text-white font-extrabold uppercase">📷 Descargar foto del pedido</button>
-                    </>
-                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button onClick={() => generateInvoicePDF(lastConfirmedOrder.order)} className="bg-[#0033FF] text-white font-bold py-2.5 rounded-xl uppercase">PDF</button>
+                    <a href={lastConfirmedOrder.waUrl} target="_blank" rel="noreferrer" className="bg-[#8CFF00] text-black font-extrabold py-2.5 rounded-xl uppercase text-center">WhatsApp</a>
+                  </div>
+                  <button type="button" onClick={() => shareOrderPhoto(lastConfirmedOrder.order)} className="w-full py-3 rounded-xl bg-green-600 text-white font-extrabold uppercase flex items-center justify-center gap-1.5">📷 Enviar foto del pedido</button>
+                  <p className="text-[11px] text-gray-400 text-center">Elige WhatsApp y luego el chat de BCO Tech.</p>
                 </div>
               </div>
             )}
