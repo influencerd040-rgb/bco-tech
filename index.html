@@ -1894,121 +1894,6 @@ COMMIT;
           return { size, data: atob(canvas.toDataURL('image/jpeg', 0.8).split(',')[1]) };
         };
 
-        // Imagen del pedido (fotos y datos) para mandarla como foto por WhatsApp
-        const buildOrderImage = async (order) => {
-          const items = Array.isArray(order.items) ? order.items : [];
-          const photos = await Promise.all(items.map(item => orderItemImage(item) ? loadPhoto(orderItemImage(item)) : null));
-          const canvas = document.createElement('canvas');
-          const ctx = canvas.getContext('2d');
-          const font = (size, bold) => `${bold ? 800 : 500} ${size}px -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
-          const wrap = (value, size, bold, max) => {
-            ctx.font = font(size, bold);
-            const out = [];
-            String(value).split(/\r?\n/).forEach(paragraph => {
-              let line = '';
-              paragraph.split(/\s+/).filter(Boolean).forEach(word => {
-                for (let rest = word; rest;) {
-                  let n = rest.length;
-                  while (n > 1 && ctx.measureText(rest.slice(0, n)).width > max) n--;
-                  const piece = rest.slice(0, n);
-                  rest = rest.slice(n);
-                  const next = line ? `${line} ${piece}` : piece;
-                  if (line && ctx.measureText(next).width > max) { out.push(line); line = piece; } else line = next;
-                }
-              });
-              if (line) out.push(line);
-            });
-            return out;
-          };
-          const money = (n) => `RD$${Number(n || 0).toFixed(2)}`;
-          const pay = { efectivo: 'Efectivo contra entrega', transferencia: 'Transferencia bancaria', tarjeta: 'Tarjeta / Link de pago' };
-
-          const info = [
-            `Cliente: ${order.customer_name || '-'}`,
-            `Teléfono: ${order.phone || '-'}`,
-            `Dirección: ${order.address || '-'}`,
-            `Pago: ${pay[order.payment_method] || order.payment_method || '-'}`,
-            ...(order.notes ? [`Notas: ${order.notes}`] : [])
-          ].flatMap(t => wrap(t, 34, false, 1000));
-          const rows = items.map((item, n) => {
-            const p = item.product || {};
-            const stored = products.find(x => x.id === p.id);
-            const color = colorOf(p) || (stored ? colorOf(stored) : '');
-            const qty = Number(item.quantity || 1);
-            const texts = [
-              ...wrap(p.name || 'Artículo', 38, true, 560).map(t => [t, 38, true]),
-              ...(color ? [[`Color: ${color}`, 34, false]] : []),
-              [`Cantidad: ${qty}`, 34, false],
-              ...(Number(p.price) ? [[money(Number(p.price) * qty), 40, true]] : [])
-            ];
-            return { img: photos[n], texts, height: Math.max(400, texts.length * 50 + 20) + 24 };
-          });
-
-          const height = 150 + info.length * 46 + 40 + rows.reduce((n, r) => n + r.height, 0) + 130;
-          canvas.width = 1080;
-          canvas.height = height;
-          ctx.textBaseline = 'top';
-          const write = (t, x, y, size, bold, color = '#111827') => { ctx.font = font(size, bold); ctx.fillStyle = color; ctx.fillText(t, x, y); };
-          ctx.fillStyle = '#fff';
-          ctx.fillRect(0, 0, 1080, height);
-          ctx.fillStyle = '#05070C';
-          ctx.fillRect(0, 0, 1080, 120);
-          write('BCO TECH', 40, 18, 44, true, '#8CFF00');
-          write(`Pedido ${order.id}`, 40, 72, 32, false, '#fff');
-          let y = 150;
-          info.forEach(t => { write(t, 40, y, 34, false); y += 46; });
-          y += 40;
-          rows.forEach(r => {
-            ctx.fillStyle = '#e5e7eb';
-            ctx.fillRect(40, y - 14, 1000, 3);
-            if (r.img) drawPhoto(ctx, r.img, 40, y, 400);
-            else { ctx.fillStyle = '#eef0f3'; ctx.fillRect(40, y, 400, 400); write('Sin foto', 170, y + 180, 34, false, '#6b7280'); }
-            r.texts.forEach(([t, size, bold], i) => write(t, 480, y + 10 + i * 50, size, bold));
-            y += r.height;
-          });
-          ctx.fillStyle = '#0033FF';
-          ctx.fillRect(0, height - 110, 1080, 110);
-          write(`TOTAL: ${money(order.total)}`, 40, height - 82, 52, true, '#fff');
-
-          const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.88));
-          return new File([blob], `pedido-${order.id}.jpg`, { type: 'image/jpeg' });
-        };
-
-        // La imagen se guarda lista para que el menú de compartir abra al primer toque
-        const orderImageCache = React.useRef(new Map());
-        const orderImage = (order) => {
-          const key = JSON.stringify([order.id, order.customer_name, order.phone, order.address, order.payment_method, order.notes, order.total, order.items]);
-          const cache = orderImageCache.current;
-          if (!cache.has(key)) cache.set(key, buildOrderImage(order).catch(err => { cache.delete(key); throw err; }));
-          return cache.get(key);
-        };
-
-        useEffect(() => {
-          if (lastConfirmedOrder) orderImage(lastConfirmedOrder.order).catch(() => {});
-        }, [lastConfirmedOrder]);
-
-        const shareOrderPhoto = async (order) => {
-          let file;
-          try { file = await orderImage(order); }
-          catch { return showToast('No se pudo crear la imagen del pedido. Intenta de nuevo.'); }
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            try { await navigator.share({ files: [file] }); return; }
-            catch (err) {
-              if (err.name === 'AbortError') return;
-              if (err.name === 'NotAllowedError') return showToast('Foto lista. Toca el botón otra vez.');
-            }
-          }
-          const url = URL.createObjectURL(file);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = file.name;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1500);
-          showToast('Foto descargada. Adjúntala en el chat de WhatsApp.');
-        };
-
         const pendingImageUrls = () => [...new Set(pendingOrders().flatMap(o => (Array.isArray(o.items) ? o.items : []).map(orderItemImage)).filter(Boolean))];
 
         // Las fotos se preparan al abrir Pedidos, para que el botón de enviar responda al primer toque
@@ -3261,7 +3146,6 @@ COMMIT;
                               </div>
                             );
                           })()}
-                          <button type="button" onClick={() => shareOrderPhoto(o)} className="w-full py-2.5 rounded-xl bg-green-600 text-white font-bold flex items-center justify-center gap-1.5"><WhatsAppIcon className="h-4 w-4" /> Enviar foto del pedido</button>
                           <button type="button" onClick={() => startOrderEdit(o)} className="w-full sm:w-auto px-3 py-2 rounded-xl border border-[#8CFF00]/60 text-[#8CFF00] font-bold">Editar pedido</button>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-800 pt-3">
                             <button type="button" onClick={() => generateInvoicePDF(o)} className="px-3 py-1.5 rounded-xl bg-[#0033FF] text-white font-bold">Descargar factura PDF</button>
@@ -3670,8 +3554,6 @@ COMMIT;
                     <button onClick={() => generateInvoicePDF(lastConfirmedOrder.order)} className="bg-[#0033FF] text-white font-bold py-2.5 rounded-xl uppercase">PDF</button>
                     <a href={lastConfirmedOrder.waUrl} target="_blank" rel="noreferrer" className="bg-[#8CFF00] text-black font-extrabold py-2.5 rounded-xl uppercase text-center">WhatsApp</a>
                   </div>
-                  <button type="button" onClick={() => shareOrderPhoto(lastConfirmedOrder.order)} className="w-full py-3 rounded-xl bg-green-600 text-white font-extrabold uppercase flex items-center justify-center gap-1.5">📷 Enviar foto del pedido</button>
-                  <p className="text-[11px] text-gray-400 text-center">Elige WhatsApp y luego el chat de BCO Tech.</p>
                 </div>
               </div>
             )}
