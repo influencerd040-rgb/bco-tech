@@ -621,6 +621,18 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS pedidos_stock ON public.orders;
 CREATE TRIGGER pedidos_stock BEFORE UPDATE OF status, items ON public.orders FOR EACH ROW EXECUTE FUNCTION public.ajustar_stock();
+CREATE TABLE IF NOT EXISTS public.daily_visits (day DATE NOT NULL, visitor TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (day, visitor));
+ALTER TABLE public.daily_visits ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admin visitas" ON public.daily_visits;
+CREATE POLICY "admin visitas" ON public.daily_visits FOR SELECT TO authenticated USING (public.is_admin());
+CREATE OR REPLACE FUNCTION public.track_visit(p_visitor TEXT) RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF p_visitor IS NULL OR length(p_visitor) < 8 OR length(p_visitor) > 64 THEN RETURN; END IF;
+  INSERT INTO public.daily_visits (day, visitor, views) VALUES ((now() AT TIME ZONE 'America/Santo_Domingo')::date, p_visitor, 1)
+  ON CONFLICT (day, visitor) DO UPDATE SET views = LEAST(public.daily_visits.views + 1, 1000);
+END $$;
+REVOKE ALL ON FUNCTION public.track_visit(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.track_visit(TEXT) TO anon, authenticated;
 COMMIT;
 
 -- DESPUES: crea tu usuario en Authentication > Users y ejecuta (con tu correo):
@@ -1358,6 +1370,7 @@ COMMIT;
         const [catalogStatus, setCatalogStatus] = useState('loading');
         const productsBusy = React.useRef(false);
         const [orders, setOrders] = useState([]);
+        const [visits, setVisits] = useState(null);
         const [settings, setSettings] = useState(DEFAULT_SETTINGS);
         const [settingsDraft, setSettingsDraft] = useState(DEFAULT_SETTINGS);
 
@@ -1536,6 +1549,16 @@ COMMIT;
             if (await isAdminSession(client)) {
               setAdminAuth(true);
               await fetchProductsFromClient(client);
+            } else {
+              // Cuenta una visita por sesión del navegador (el administrador no cuenta)
+              try {
+                if (!sessionStorage.getItem('bco_visit_sent')) {
+                  let vid = localStorage.getItem('bco_visitor');
+                  if (!vid) { vid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('bco_visitor', vid); }
+                  sessionStorage.setItem('bco_visit_sent', '1');
+                  client.rpc('track_visit', { p_visitor: vid });
+                }
+              } catch {}
             }
           })();
 
@@ -1561,7 +1584,18 @@ COMMIT;
           }
           fetchOrdersFromClient(supabaseClient);
           const id = setInterval(() => fetchOrdersFromClient(supabaseClient), 15000);
-          return () => clearInterval(id);
+          const loadVisits = async () => {
+            try {
+              const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+              const { data } = await supabaseClient.from('daily_visits').select('day,visitor,views').gte('day', since);
+              const byDay = {};
+              (data || []).forEach(v => { const d = byDay[v.day] || (byDay[v.day] = { visitors: 0, views: 0 }); d.visitors += 1; d.views += v.views; });
+              setVisits(byDay);
+            } catch {}
+          };
+          loadVisits();
+          const vid = setInterval(loadVisits, 30000);
+          return () => { clearInterval(id); clearInterval(vid); };
         }, [adminAuth, supabaseClient]);
 
         const handleAdminLogin = async (e) => {
@@ -2844,6 +2878,32 @@ COMMIT;
                   </form>
                 ) : (
                   <div className="space-y-6">
+                    {(() => {
+                      const dayKey = (off) => new Date(Date.now() - 4 * 3600000 - off * 86400000).toISOString().slice(0, 10);
+                      const days = Array.from({ length: 14 }, (_, i) => dayKey(13 - i));
+                      const g = (k) => (visits && visits[k]) || { visitors: 0, views: 0 };
+                      const today = g(dayKey(0)), yest = g(dayKey(1));
+                      const week = days.slice(7).reduce((n, k) => n + g(k).visitors, 0);
+                      const max = Math.max(1, ...days.map(k => g(k).visitors));
+                      return (
+                        <div className="bg-white dark:bg-[#121824] p-4 rounded-2xl border border-gray-800">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="font-display font-bold uppercase text-sm">Visitas diarias</div>
+                            <div className="flex gap-4 text-center">
+                              <div><div className="text-2xl font-extrabold text-[#8CFF00]">{visits ? today.visitors : '…'}</div><div className="text-[10px] uppercase text-gray-400">Hoy</div></div>
+                              <div><div className="text-2xl font-extrabold">{visits ? yest.visitors : '…'}</div><div className="text-[10px] uppercase text-gray-400">Ayer</div></div>
+                              <div><div className="text-2xl font-extrabold">{visits ? week : '…'}</div><div className="text-[10px] uppercase text-gray-400">7 días</div></div>
+                            </div>
+                          </div>
+                          <div className="flex items-end gap-1 h-12 mt-3" title="Visitantes por día, últimos 14 días">
+                            {days.map(k => (
+                              <div key={k} className="flex-1 bg-[#0033FF] rounded-t" style={{ height: Math.max(4, g(k).visitors / max * 100) + '%', opacity: k === dayKey(0) ? 1 : .55 }} title={k + ': ' + g(k).visitors + ' visitantes, ' + g(k).views + ' visitas'} />
+                            ))}
+                          </div>
+                          <p className="text-[10px] text-gray-500 mt-1">Visitantes distintos por día (hora de RD). No cuenta tus entradas como administrador.</p>
+                        </div>
+                      );
+                    })()}
                     <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#121824] p-4 rounded-2xl border border-gray-800">
                       <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
                         {[
