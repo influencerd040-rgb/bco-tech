@@ -1556,7 +1556,7 @@ COMMIT;
                   let vid = localStorage.getItem('bco_visitor');
                   if (!vid) { vid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('bco_visitor', vid); }
                   sessionStorage.setItem('bco_visit_sent', '1');
-                  client.rpc('track_visit', { p_visitor: vid });
+                  await client.rpc('track_visit', { p_visitor: vid });
                 }
               } catch {}
             }
