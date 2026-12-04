@@ -2522,19 +2522,6 @@ COMMIT;
                   <BCOLogo className="h-9 sm:h-12" theme={theme} customLogoUrl={settings.custom_logo_url} usePillInDark={settings.logo_pill_in_dark} />
                 </div>
 
-                {currentView === 'shop' && (
-                  <div className="hidden md:flex flex-1 max-w-md relative">
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      placeholder="Buscar en BCO Tech..."
-                      className="w-full bg-gray-100 dark:bg-[#121824] text-sm rounded-full pl-10 pr-4 py-2 border border-transparent focus:border-[#8CFF00] focus:outline-none"
-                    />
-                    <SearchIcon className="h-4 w-4 text-gray-400 absolute left-3.5 top-2.5" />
-                  </div>
-                )}
-
                 <div className="flex items-center gap-2 sm:gap-3">
                   <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="p-2.5 rounded-full border border-gray-200 dark:border-gray-800 hover:border-[#8CFF00]">
                     {theme === 'dark' ? <SunIcon className="h-5 w-5 text-[#8CFF00]" /> : <MoonIcon className="h-5 w-5 text-blue-600" />}
@@ -2559,11 +2546,6 @@ COMMIT;
                   )}
                 </div>
               </div>
-              {currentView === 'shop' && (
-              <div className="md:hidden px-4 pb-2.5">
-                <input type="search" enterKeyHint="search" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onFocus={() => document.getElementById('catalogo')?.scrollIntoView()} onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} placeholder="Buscar productos..." aria-label="Buscar productos" className="w-full bg-gray-100 dark:bg-[#121824] rounded-full px-4 py-2.5 border border-gray-200 dark:border-gray-800 focus:border-[#8CFF00] focus:outline-none" />
-              </div>
-            )}
           </header>
 
             {currentView === 'shop' ? (
@@ -2573,8 +2555,12 @@ COMMIT;
 
                 {/* Catálogo y filtros */}
                 <section id="catalogo" className="space-y-6">
+                  <div className="relative max-w-xl">
+                    <SearchIcon className="h-5 w-5 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input type="search" enterKeyHint="search" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} placeholder="Buscar en el catálogo (funda, cargador, audífonos...)" aria-label="Buscar productos en el catálogo" className="w-full bg-gray-100 dark:bg-[#121824] text-sm rounded-full pl-11 pr-4 py-3 border border-gray-200 dark:border-gray-800 focus:border-[#8CFF00] focus:outline-none" />
+                  </div>
               
-                  <div className="sticky top-[7.4rem] md:static z-30 -mx-3 px-3 sm:mx-0 sm:px-0 py-2 md:py-0 bg-gray-50 dark:bg-[#0A0D14] md:bg-transparent flex flex-nowrap md:flex-wrap overflow-x-auto sin-barra gap-2">
+                  <div className="sticky top-16 md:static z-30 -mx-3 px-3 sm:mx-0 sm:px-0 py-2 md:py-0 bg-gray-50 dark:bg-[#0A0D14] md:bg-transparent flex flex-nowrap md:flex-wrap overflow-x-auto sin-barra gap-2">
                     <button onClick={() => verSeccion('all')} className={`shrink-0 whitespace-nowrap px-4 py-2.5 sm:py-2 rounded-xl text-xs font-bold uppercase border ${selectedCategory === 'all' ? 'bg-[#8CFF00] text-black border-[#8CFF00]' : 'border-gray-300 dark:border-gray-800'}`}>
                       Todos
                     </button>
