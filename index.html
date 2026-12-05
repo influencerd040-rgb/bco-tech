@@ -93,6 +93,20 @@
         .hoja > *, .panel-carrito > *, .aviso, .tarjeta { animation: fundido 200ms ease; animation-delay: 0ms; }
         button:not(:disabled):active { scale: 1; }
       }
+      /* Estilo Apple: tipografía, materiales translúcidos y respuesta al toque */
+      body { font-optical-sizing: auto; }
+      h1, h2 { letter-spacing: -0.015em; line-height: 1.15; }
+      a, [role=button] { -webkit-touch-callout: default; }
+      nav[aria-label="Menú principal"] { background: rgba(255,255,255,0.78) !important; -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
+      html.dark nav[aria-label="Menú principal"] { background: rgba(15,20,31,0.75) !important; }
+      nav[aria-label="Menú principal"] > * { transition: scale 140ms var(--salida), opacity 140ms ease; }
+      nav[aria-label="Menú principal"] > a:active { scale: 0.97; }
+      @media (prefers-reduced-transparency: reduce) {
+        header, nav[aria-label="Menú principal"], html.dark nav[aria-label="Menú principal"] { -webkit-backdrop-filter: none; backdrop-filter: none; }
+        header, nav[aria-label="Menú principal"] { background: #fff !important; }
+        html.dark header, html.dark nav[aria-label="Menú principal"] { background: #0A0D14 !important; }
+      }
+      @media (prefers-contrast: more) { header, nav[aria-label="Menú principal"] { border-color: currentColor !important; } }
     </style>
   </head>
   <body class="bg-[#0A0D14] text-gray-100 font-sans antialiased">
@@ -1357,6 +1371,74 @@ COMMIT;
         return out;
       };
 
+      // Hojas del teléfono: se arrastran hacia abajo para cerrar y siguen el dedo (también el carrito, hacia la derecha)
+      const useArrastreCerrar = (eje, cerrar) => {
+        const alCerrar = React.useRef(cerrar);
+        alCerrar.current = cerrar;
+        const limpiar = React.useRef(null);
+        return React.useCallback(el => {
+          limpiar.current?.();
+          limpiar.current = null;
+          if (!el) return;
+          const y = eje === 'y';
+          let inicio = null, activo = false, d = 0, puntos = [], anim = null;
+          const poner = v => { d = v; el.style.translate = y ? `0 ${v}px` : `${v}px 0`; };
+          const empezar = e => {
+            if (e.touches.length !== 1 || (y && window.innerWidth >= 640) || e.target.closest('input, textarea, select')) return;
+            // Si el contenido está desplazado, primero se desplaza
+            for (let n = e.target; y && n && n !== el.parentElement; n = n.parentElement) if (n.scrollTop > 0) return;
+            // Se puede agarrar a mitad de la animación: parte de donde está en pantalla
+            if (anim) { const v = getComputedStyle(el).translate.split(' '); anim.cancel(); anim = null; poner(parseFloat(v[y ? 1 : 0]) || 0); }
+            const t = e.touches[0];
+            inicio = { x: t.clientX, y: t.clientY, base: d };
+            activo = false;
+            puntos = [];
+          };
+          const mover = e => {
+            if (!inicio) return;
+            const t = e.touches[0], dx = t.clientX - inicio.x, dy = t.clientY - inicio.y;
+            const a = y ? dy : dx, otro = y ? dx : dy;
+            if (!activo) {
+              if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+              if (a <= 0 || Math.abs(otro) > a) { inicio = null; return; }
+              activo = true;
+              el.style.animation = 'none';
+            }
+            e.preventDefault();
+            const v = inicio.base + a;
+            poner(v >= 0 ? v : v / 4); // resistencia en el borde
+            puntos.push([e.timeStamp, v]);
+            if (puntos.length > 4) puntos.shift();
+          };
+          const soltar = e => {
+            if (!inicio) return;
+            inicio = null;
+            if (!activo && !d) return;
+            const [a, b] = [puntos[0], puntos[puntos.length - 1]];
+            const vel = a && b !== a && e.timeStamp - b[0] < 80 ? (b[1] - a[1]) / (b[0] - a[0]) : 0; // px/ms
+            const largo = y ? el.offsetHeight : el.offsetWidth;
+            const fuera = e.type === 'touchend' && d + vel * 200 > largo / 2;
+            const fin = fuera ? largo : 0;
+            const quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const ms = quieto ? 1 : fuera ? Math.min(280, Math.max(140, (largo - d) / Math.max(vel, 1))) : 280;
+            const desde = el.style.translate;
+            poner(fin);
+            anim = el.animate([{ translate: desde }, { translate: el.style.translate }], { duration: ms, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+            anim.onfinish = () => { anim = null; if (fuera) alCerrar.current(); };
+          };
+          el.addEventListener('touchstart', empezar, { passive: true });
+          el.addEventListener('touchmove', mover, { passive: false });
+          el.addEventListener('touchend', soltar);
+          el.addEventListener('touchcancel', soltar);
+          limpiar.current = () => {
+            el.removeEventListener('touchstart', empezar);
+            el.removeEventListener('touchmove', mover);
+            el.removeEventListener('touchend', soltar);
+            el.removeEventListener('touchcancel', soltar);
+          };
+        }, [eje]);
+      };
+
       function App() {
         const initialConfig = useMemo(() => getInitialSupabaseConfig(), []);
         const [theme, setTheme] = useState('dark');
@@ -1394,6 +1476,9 @@ COMMIT;
         const [onlyOnSale, setOnlyOnSale] = useState(false);
         const [isCartOpen, setIsCartOpen] = useState(false);
         const [isMoreOpen, setIsMoreOpen] = useState(false);
+        const arrastreCarrito = useArrastreCerrar('x', () => setIsCartOpen(false));
+        const arrastreMas = useArrastreCerrar('y', () => setIsMoreOpen(false));
+        const arrastreProducto = useArrastreCerrar('y', () => setSelectedProduct(null));
         const [selectedProduct, setSelectedProduct] = useState(null);
         const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
         const [lastConfirmedOrder, setLastConfirmedOrder] = useState(null);
@@ -3497,7 +3582,7 @@ COMMIT;
           )}
           {isMoreOpen && (
             <div className="hoja fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setIsMoreOpen(false)}>
-              <div className="w-full max-w-sm bg-white dark:bg-[#121824] rounded-3xl p-5 space-y-3" onClick={e => e.stopPropagation()}>
+              <div ref={arrastreMas} className="w-full max-w-sm bg-white dark:bg-[#121824] rounded-3xl p-5 space-y-3" onClick={e => e.stopPropagation()}>
                 <p className="font-bold">¿No encuentras lo que buscas?</p>
                 <button type="button" onClick={() => { setIsMoreOpen(false); setIsSpecialOrderOpen(true); }} className="w-full py-3.5 rounded-2xl bg-[#8CFF00] text-black font-extrabold">Pedido especial</button>
                 <button type="button" onClick={() => { setIsMoreOpen(false); setIsCustomOpen(true); }} className="w-full py-3.5 rounded-2xl bg-[#0033FF] text-white font-extrabold">Producto personalizado</button>
@@ -3517,7 +3602,7 @@ COMMIT;
             {/* Drawer del Carrito de Compras */}
             {isCartOpen && (
               <div className="panel-carrito fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-                <div className="w-full max-w-md bg-white dark:bg-[#121824] h-full p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] flex flex-col justify-between border-l border-gray-800">
+                <div ref={arrastreCarrito} className="w-full max-w-md bg-white dark:bg-[#121824] h-full p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] flex flex-col justify-between border-l border-gray-800">
                   <div className="space-y-4 overflow-y-auto">
                     <div className="flex justify-between items-center border-b border-gray-800 pb-3">
                       <h3 className="font-display font-bold uppercase">Carrito</h3>
@@ -3550,7 +3635,7 @@ COMMIT;
             {/* Modal de Detalle de Producto */}
             {selectedProduct && (
               <div className="hoja fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75">
-                <div className="bg-white dark:bg-[#121824] border border-gray-700 rounded-3xl max-w-lg w-full p-6 space-y-4 relative text-xs">
+                <div ref={arrastreProducto} className="bg-white dark:bg-[#121824] border border-gray-700 rounded-3xl max-w-lg w-full p-6 space-y-4 relative text-xs">
                   <button aria-label="Cerrar" onClick={() => setSelectedProduct(null)} className="absolute top-2 right-2 z-10 p-2.5 rounded-full bg-black/60 text-white"><XIcon className="h-5 w-5" /></button>
                   <div key={selectedProduct.id} className="flex gap-2 overflow-x-auto snap-x snap-mandatory sin-barra mt-6">
                   {(selectedProduct.images?.length ? selectedProduct.images : ['https://placehold.co/600x600/121824/8CFF00?text=BCO+Tech']).map((src, n) => (
