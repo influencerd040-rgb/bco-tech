@@ -518,11 +518,21 @@
         { id: 'cargadores', name: 'Cargadores' }
       ];
 
+      // Las ofertas duran 15 días. Pasada la fecha de fin, la tienda muestra el precio normal sola.
+      const OFFER_DAYS = 15;
+      const expireSale = (p) => {
+        if (!p || !p.on_sale || !p.sale_ends_at) return p;
+        const end = new Date(p.sale_ends_at).getTime();
+        if (!(end > 0) || Date.now() < end) return p;
+        const normal = Number(p.original_price) > Number(p.price) ? Number(p.original_price) : Number(p.price);
+        return { ...p, price: normal, original_price: null, on_sale: false, sale_ends_at: null };
+      };
+
       const CATALOG_KEY = 'bco_catalog_v2';
       const readCatalog = () => {
         try {
           const list = JSON.parse(localStorage.getItem(CATALOG_KEY) || '[]');
-          return Array.isArray(list) ? list : [];
+          return Array.isArray(list) ? list.map(expireSale) : [];
         } catch { return []; }
       };
 
@@ -544,6 +554,7 @@ CREATE TABLE IF NOT EXISTS public.categories (id TEXT PRIMARY KEY, name TEXT NOT
 CREATE TABLE IF NOT EXISTS public.products (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT REFERENCES public.categories(id) ON DELETE SET NULL, price NUMERIC NOT NULL, original_price NUMERIC, stock INT DEFAULT 0, active BOOLEAN DEFAULT TRUE, featured BOOLEAN DEFAULT FALSE, on_sale BOOLEAN DEFAULT FALSE, description TEXT, specs JSONB DEFAULT '[]'::jsonb, images JSONB DEFAULT '[]'::jsonb, created_at TIMESTAMPTZ DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS public.orders (id TEXT PRIMARY KEY, customer_name TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, payment_method TEXT NOT NULL, notes TEXT, items JSONB NOT NULL, total NUMERIC NOT NULL, status TEXT DEFAULT 'Nuevo', created_at TIMESTAMPTZ DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS public.store_settings (id INT PRIMARY KEY DEFAULT 1, whatsapp TEXT, hero_title TEXT, hero_subtitle TEXT, hero_image TEXT, store_hours TEXT, updated_at TIMESTAMPTZ DEFAULT NOW());
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS sale_ends_at TIMESTAMPTZ;
 ALTER TABLE public.store_settings ADD COLUMN IF NOT EXISTS invoice_whatsapp TEXT;
 ALTER TABLE public.store_settings ADD COLUMN IF NOT EXISTS hero_images JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.store_settings ADD COLUMN IF NOT EXISTS custom_logo_url TEXT;
@@ -1572,7 +1583,7 @@ COMMIT;
           try {
             const res = await client.from('products').select('*');
             if (res.error) throw new Error(res.error.message);
-            const list = (res.data || []).map(({ cost, ...rest }) => rest);
+            const list = (res.data || []).map(({ cost, ...rest }) => expireSale(rest));
             try {
               const { data: cfg } = await client.from('store_settings').select('store_discount').single();
               if (cfg && cfg.store_discount !== undefined) setSettings(prev => ({ ...prev, store_discount: cfg.store_discount }));
@@ -2507,13 +2518,13 @@ COMMIT;
           const normalPrice = Number(p.on_sale && p.original_price ? p.original_price : p.price);
           const offerPrice = Number(offerDrafts[p.id]);
           if (!(offerPrice > 0 && offerPrice < normalPrice)) return showToast(`El precio de oferta debe ser mayor que 0 y menor que RD$${normalPrice.toFixed(2)}`);
-          await saveProduct({ ...p, price: offerPrice, original_price: normalPrice, on_sale: true });
+          await saveProduct({ ...p, price: offerPrice, original_price: normalPrice, on_sale: true, sale_ends_at: new Date(Date.now() + OFFER_DAYS * 864e5).toISOString() });
           setOfferDrafts(prev => ({ ...prev, [p.id]: '' }));
         };
 
         const removeOffer = async (p) => {
           const normalPrice = Number(p.original_price) > Number(p.price) ? Number(p.original_price) : Number(p.price);
-          await saveProduct({ ...p, price: normalPrice, original_price: null, on_sale: false });
+          await saveProduct({ ...p, price: normalPrice, original_price: null, on_sale: false, sale_ends_at: null });
         };
 
         // Cambia solo las existencias, sin tocar el resto del producto
@@ -3105,7 +3116,7 @@ COMMIT;
                   <div className="bg-white dark:bg-[#121824] p-6 rounded-3xl border border-gray-800 space-y-4 text-xs">
                     <div>
                       <h2 className="font-display font-bold uppercase">Ofertas</h2>
-                      <p className="text-gray-400 mt-0.5">Escribe el precio rebajado y pulsa Aplicar. Al quitar la oferta vuelve el precio normal.</p>
+                      <p className="text-gray-400 mt-0.5">Escribe el precio rebajado y pulsa Aplicar. La oferta dura 15 días y luego vuelve el precio normal sola. Al quitarla antes, vuelve el precio normal.</p>
                     </div>
                     <div data-testid="descuento-tienda" className="p-4 rounded-2xl bg-[#0A0D14] text-gray-100 border border-[#8CFF00]/60 space-y-3">
                       <p className="font-bold text-sm">Descuento en toda la tienda</p>
@@ -3129,6 +3140,7 @@ COMMIT;
                               {p.on_sale
                                 ? <>En oferta: <span className="text-[#8CFF00] font-bold">RD${Number(p.price).toFixed(2)}</span>{p.original_price ? <> (antes RD${Number(p.original_price).toFixed(2)})</> : null}</>
                                 : <>Precio normal: RD${Number(p.price).toFixed(2)}</>}
+                              {p.on_sale && p.sale_ends_at && <span className="block text-gray-400">Termina el {new Date(p.sale_ends_at).toLocaleDateString('es-DO')} y vuelve al precio normal</span>}
                               {withStoreDiscount(p, storeDiscount).price < Number(p.price) && <span className="block text-[#8CFF00]">En la tienda: RD${withStoreDiscount(p, storeDiscount).price.toFixed(2)}</span>}
                             </p>
                           </div>
