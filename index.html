@@ -12,6 +12,7 @@
     <script>
       tailwind.config = {
         darkMode: 'class',
+        future: { hoverOnlyWhenSupported: true },
         theme: {
           extend: {
             fontFamily: {
@@ -65,12 +66,17 @@
       .tarjeta:nth-child(5) { animation-delay: 130ms; }
       .tarjeta:nth-child(n+6) { animation-delay: 150ms; }
       @media (max-width: 639px) { .hoja > * { animation: subir 340ms var(--panel); } }
+      /* Las clases de Tailwind usan una curva flojita: se cambia por la misma de toda la tienda */
+      html body .transition, html body .transition-transform, html body .transition-colors, html body .transition-all { transition-timing-function: var(--salida); transition-duration: 160ms; }
+      /* Botones flotantes y enlaces redondos también responden al toque */
+      a.rounded-full, a[href^="https://wa.me"] { transition: scale 140ms var(--salida), transform 160ms var(--salida); }
+      a.rounded-full:active, a[href^="https://wa.me"]:active { scale: 0.97; }
       @media (hover: hover) and (pointer: fine) {
         .foto-producto { transition: transform 200ms var(--salida); }
         .foto-producto:hover { transform: scale(1.05); }
       }
       /* Scroll especial: portada que se aleja; los productos crecen al deslizar (ver ScrollEffects) */
-      .portada { scale: calc(1 - var(--portada, 0) * 0.1); opacity: calc(1 - var(--portada, 0) * 0.65); transform-origin: center bottom; }
+      .portada { transform-origin: center bottom; }
       /* Robot de sugerencias */
       @keyframes flotar { 50% { translate: 0 -5px; } }
       @keyframes parpadeo { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
@@ -91,7 +97,9 @@
         .portada { scale: 1; opacity: 1; }
         html { scroll-behavior: auto; }
         .hoja > *, .panel-carrito > *, .aviso, .tarjeta { animation: fundido 200ms ease; animation-delay: 0ms; }
-        button:not(:disabled):active { scale: 1; }
+        button:not(:disabled):active, a.rounded-full:active, a[href^="https://wa.me"]:active { scale: 1; }
+        .animate-bounce, .animate-pulse { animation: none; }
+        [data-testid="hero-track"] { transition: none !important; }
       }
       /* Estilo Apple: tipografía, materiales translúcidos y respuesta al toque */
       body { font-optical-sizing: auto; }
@@ -865,7 +873,7 @@ COMMIT;
               if (Math.abs(moved) > 40) go(moved < 0 ? 1 : -1);
             }}
           >
-            <div data-testid="hero-track" className="flex" style={{ transform: `translateX(-${Math.min(index, slides.length - 1) * 100}%)`, transition: animate ? 'transform 0.6s ease' : 'none' }}>
+            <div data-testid="hero-track" className="flex" style={{ transform: `translateX(-${Math.min(index, slides.length - 1) * 100}%)`, transition: animate ? 'transform 500ms cubic-bezier(0.77, 0, 0.175, 1)' : 'none' }}>
               {slides.map((src, i) => (
                 <img key={i} src={src} alt={`Portada ${(i % total) + 1}`} className="w-full shrink-0 h-44 sm:h-80 object-cover" />
               ))}
@@ -1204,7 +1212,12 @@ COMMIT;
             if (barra.current) barra.current.style.transform = `scaleX(${total > 0 ? Math.min(1, y / total) : 0})`;
             setLejos(y > 700);
             const portada = document.querySelector('.portada');
-            if (portada && !quieto) portada.style.setProperty('--portada', Math.min(1, Math.max(0, y / (portada.offsetHeight || 1))).toFixed(3));
+            if (portada && !quieto) {
+              // Se escribe scale/opacity directo: una variable CSS heredada obliga a recalcular todos los hijos en cada cuadro
+              const p = Math.min(1, Math.max(0, y / (portada.offsetHeight || 1)));
+              portada.style.scale = (1 - p * 0.1).toFixed(3);
+              portada.style.opacity = (1 - p * 0.65).toFixed(3);
+            }
             if (!quieto) crecer();
           };
           const alDeslizar = () => { if (!cuadro) cuadro = requestAnimationFrame(medir); };
@@ -3383,7 +3396,7 @@ COMMIT;
                                 <div className="w-full max-w-[44px] flex items-end justify-center flex-1">
                                   <div
                                     style={{ height: `${m.heightPercent}%` }}
-                                    className={`w-full rounded-t-xl transition-all ${
+                                    className={`w-full rounded-t-xl transition-[height] duration-300 ${
                                       m.revenue > 0
                                         ? 'bg-gradient-to-t from-[#0033FF] to-[#8CFF00]'
                                         : 'bg-gray-800/80'
