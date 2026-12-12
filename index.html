@@ -1357,10 +1357,37 @@ COMMIT;
         const extra = n === '11' ? ['Pro', 'Pro Max'] : n === '12' || n === '13' ? ['mini', 'Pro', 'Pro Max'] : n === '17' ? ['Pro', 'Pro Max'] : ['Plus', 'Pro', 'Pro Max'];
         return [`iPhone ${n}`, ...extra.map(x => `iPhone ${n} ${x}`)];
       }).concat('iPhone Air', 'iPhone 16e');
+      // Samsung Galaxy: todos los modelos (serie S, A, Z plegables y M/FE)
+      const SAMSUNG_MODELS = [
+        'Galaxy S26', 'Galaxy S26+', 'Galaxy S26 Ultra',
+        'Galaxy S25', 'Galaxy S25+', 'Galaxy S25 Ultra', 'Galaxy S25 FE', 'Galaxy S25 Edge',
+        'Galaxy S24', 'Galaxy S24+', 'Galaxy S24 Ultra', 'Galaxy S24 FE',
+        'Galaxy S23', 'Galaxy S23+', 'Galaxy S23 Ultra', 'Galaxy S23 FE',
+        'Galaxy S22', 'Galaxy S22+', 'Galaxy S22 Ultra',
+        'Galaxy S21', 'Galaxy S21+', 'Galaxy S21 Ultra', 'Galaxy S21 FE',
+        'Galaxy A56', 'Galaxy A55', 'Galaxy A54', 'Galaxy A53', 'Galaxy A52',
+        'Galaxy A36', 'Galaxy A35', 'Galaxy A34', 'Galaxy A33', 'Galaxy A32',
+        'Galaxy A26', 'Galaxy A25', 'Galaxy A24', 'Galaxy A23', 'Galaxy A22',
+        'Galaxy A17', 'Galaxy A16', 'Galaxy A15', 'Galaxy A14', 'Galaxy A13', 'Galaxy A12',
+        'Galaxy A07', 'Galaxy A06', 'Galaxy A05', 'Galaxy A05s', 'Galaxy A04', 'Galaxy A04s', 'Galaxy A03', 'Galaxy A03s', 'Galaxy A02', 'Galaxy A02s',
+        'Galaxy A73', 'Galaxy A72', 'Galaxy A71', 'Galaxy A51', 'Galaxy A50', 'Galaxy A31', 'Galaxy A30', 'Galaxy A21s', 'Galaxy A20', 'Galaxy A11', 'Galaxy A10',
+        'Galaxy M55', 'Galaxy M54', 'Galaxy M34', 'Galaxy M35', 'Galaxy M14', 'Galaxy M13', 'Galaxy M12',
+        'Galaxy Z Flip7', 'Galaxy Z Flip6', 'Galaxy Z Flip5', 'Galaxy Z Flip4', 'Galaxy Z Flip3',
+        'Galaxy Z Fold7', 'Galaxy Z Fold6', 'Galaxy Z Fold5', 'Galaxy Z Fold4', 'Galaxy Z Fold3',
+        'Galaxy Note 20', 'Galaxy Note 20 Ultra', 'Galaxy Note 10', 'Galaxy Note 10+',
+      ];
+      const ALL_PHONE_MODELS = [...IPHONE_MODELS, ...SAMSUNG_MODELS];
       const COVER_COLORS = { Negro: '#111111', Blanco: '#f5f5f5', Transparente: 'linear-gradient(135deg,#fff 40%,#9ca3af)', Gris: '#8b8f96', Azul: '#2563eb', Celeste: '#7dd3fc', Verde: '#16a34a', Rojo: '#dc2626', Rosado: '#f9a8d4', Morado: '#8b5cf6', Lila: '#c4b5fd', Amarillo: '#facc15', Naranja: '#f97316', 'Marrón': '#92603a', Beige: '#e7d3b0', Dorado: '#d4af37' };
       // El modelo se toma del campo; si está vacío, del nombre del producto
       const phoneModelOf = (p) => {
         if (p.phone_model) return p.phone_model;
+        const sg = /(?:samsung|galaxy)/i.test(String(p.name || '')) && String(p.name).match(/\b(s|a|m)\s?(\d{2})(s)?\s*(fe|ultra|edge|\+|plus)?/i);
+        if (sg) {
+          const x = (sg[4] || '').toLowerCase();
+          const suf = x === 'plus' || x === '+' ? '+' : x === 'fe' ? ' FE' : x === 'ultra' ? ' Ultra' : x === 'edge' ? ' Edge' : '';
+          const cand = `Galaxy ${sg[1].toUpperCase()}${sg[2]}${sg[3] ? 's' : ''}${suf}`;
+          if (SAMSUNG_MODELS.includes(cand)) return cand;
+        }
         const m = String(p.name || '').match(/iphone\s*(1[1-7])(e)?(?:\s*(pro\s*max|pro|plus|mini))?/i);
         if (!m) return '';
         const kind = (m[3] || '').toLowerCase().replace(/\s+/g, ' ');
@@ -1369,7 +1396,7 @@ COMMIT;
       };
       const colorOf = (p) => (p?.category === 'covers' && p.color) || '';
       const displayName = (p) => colorOf(p) ? `${String(p.name).trim()} - Color ${colorOf(p)}` : p.name;
-      const modelRank = (m) => { const i = IPHONE_MODELS.indexOf(m); return i < 0 ? 999 : i; };
+      const modelRank = (m) => { const i = ALL_PHONE_MODELS.indexOf(m); return i < 0 ? 999 : i; };
 
       // Descuento de toda la tienda: se calcula al mostrar, sin cambiar los precios guardados.
       // Si un producto ya tiene una oferta mejor, se queda con esa (no se suman).
@@ -1497,6 +1524,7 @@ COMMIT;
         const [selectedCategory, setSelectedCategory] = useState('all');
         const [coverModel, setCoverModel] = useState('');
         const [coverColor, setCoverColor] = useState('');
+        const [coverBrand, setCoverBrand] = useState('iPhone');
         const [onlyOnSale, setOnlyOnSale] = useState(false);
         const [isCartOpen, setIsCartOpen] = useState(false);
         const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -1863,12 +1891,12 @@ COMMIT;
           return shopProducts.filter(p => {
             if (!p.active) return false;
             const matchCat = selectedCategory === 'all' || p.category === selectedCategory;
-            if (selectedCategory === 'covers' && ((coverModel && phoneModelOf(p) !== coverModel) || (coverColor && p.color !== coverColor))) return false;
+            if (selectedCategory === 'covers' && ((coverModel && phoneModelOf(p) !== coverModel) || (!coverModel && coverBrand === 'Samsung' && !phoneModelOf(p).startsWith('Galaxy')) || (!coverModel && coverBrand === 'iPhone' && phoneModelOf(p).startsWith('Galaxy')) || (coverColor && p.color !== coverColor))) return false;
             const matchSearch = normalizeNlpText(`${p.name} ${p.description || ''} ${colorOf(p)}`).includes(normalizeNlpText(searchQuery));
             const matchSale = onlyOnSale ? p.on_sale : true;
             return matchCat && matchSearch && matchSale;
           });
-        }, [shopProducts, selectedCategory, searchQuery, onlyOnSale, coverModel, coverColor]);
+        }, [shopProducts, selectedCategory, searchQuery, onlyOnSale, coverModel, coverColor, coverBrand]);
 
         // Al elegir una sección se quitan los filtros que podían dejarla vacía (Ofertas, búsqueda, modelo y color)
         const verSeccion = (id, soloOfertas = false) => {
@@ -1877,13 +1905,17 @@ COMMIT;
           setSearchQuery('');
           setCoverModel('');
           setCoverColor('');
+          setCoverBrand('iPhone');
           const catalogo = document.getElementById('catalogo');
           if (catalogo && catalogo.getBoundingClientRect().top < 0) catalogo.scrollIntoView();
         };
 
         const covers = products.filter(p => p.active && p.category === 'covers');
-        const coverModels = [...new Set(covers.map(phoneModelOf).filter(Boolean))].sort((a, b) => modelRank(a) - modelRank(b));
-        const coverColors = [...new Set(covers.filter(p => !coverModel || phoneModelOf(p) === coverModel).map(p => p.color).filter(Boolean))].sort();
+        const modelsWithCovers = new Set(covers.map(phoneModelOf).filter(Boolean));
+        const coverModels = coverBrand === 'Samsung'
+          ? SAMSUNG_MODELS
+          : [...modelsWithCovers].filter(m => !m.startsWith('Galaxy')).sort((a, b) => modelRank(a) - modelRank(b));
+        const coverColors = [...new Set(covers.filter(p => (coverModel ? phoneModelOf(p) === coverModel : coverBrand === 'Samsung' ? phoneModelOf(p).startsWith('Galaxy') : !phoneModelOf(p).startsWith('Galaxy'))).map(p => p.color).filter(Boolean))].sort();
 
         const addToCart = (product, qty = 1) => {
           setCart(prev => {
@@ -2687,14 +2719,21 @@ COMMIT;
                     <p data-testid="aviso-descuento" className="text-center text-sm font-black uppercase py-3 px-4 rounded-2xl bg-[#8CFF00] text-black">{storeDiscount}% de descuento en toda la tienda</p>
                   )}
 
-                  {selectedCategory === 'covers' && coverModels.length > 0 && (
+                  {selectedCategory === 'covers' && (
                     <div data-testid="submenu-covers" className="space-y-3 p-3 rounded-2xl border border-gray-200 dark:border-gray-800">
+                      <div className="flex gap-2" role="group" aria-label="Marca">
+                        {['iPhone', 'Samsung'].map(b => (
+                          <button type="button" key={b} data-testid={`marca-${b}`} aria-pressed={coverBrand === b} onClick={() => { setCoverBrand(b); setCoverModel(''); setCoverColor(''); }} className={`flex-1 px-4 py-2.5 rounded-xl text-sm font-extrabold border ${coverBrand === b ? 'bg-[#8CFF00] text-black border-[#8CFF00]' : 'border-gray-300 dark:border-gray-700'}`}>
+                            {b === 'Samsung' ? 'Samsung Galaxy' : b}
+                          </button>
+                        ))}
+                      </div>
                       <div>
-                        <p className="text-[10px] font-bold uppercase text-gray-400 mb-1.5">Modelo de iPhone</p>
+                        <p className="text-[10px] font-bold uppercase text-gray-400 mb-1.5">{coverBrand === 'Samsung' ? 'Modelo de Samsung' : 'Modelo de iPhone'}</p>
                         <div className="flex flex-wrap gap-2">
                           {['', ...coverModels].map(m => (
                             <button type="button" key={m || 'todos'} aria-pressed={coverModel === m} onClick={() => { setCoverModel(m); setCoverColor(''); }} className={`px-3 py-2 rounded-xl text-xs font-bold border ${coverModel === m ? 'bg-[#8CFF00] text-black border-[#8CFF00]' : 'border-gray-300 dark:border-gray-700'}`}>
-                              {m ? m.replace('iPhone ', '') : 'Todos'}
+                              {m ? m.replace('iPhone ', '').replace('Galaxy ', '') : 'Todos'}
                             </button>
                           ))}
                         </div>
@@ -2717,7 +2756,7 @@ COMMIT;
 
                   {products.length > 0 && filteredProducts.length === 0 && (
                     <div data-testid="seccion-vacia" className="text-center text-sm text-gray-400 py-6 space-y-3">
-                      <p>{searchQuery ? 'No encontramos productos con esa búsqueda.' : selectedCategory === 'covers' && (coverModel || coverColor) ? 'No hay covers con esa combinación.' : onlyOnSale ? 'No hay ofertas en este momento.' : 'Todavía no hay productos en esta sección.'}</p>
+                      <p>{searchQuery ? 'No encontramos productos con esa búsqueda.' : selectedCategory === 'covers' && coverBrand === 'Samsung' && !coverColor ? 'Todavía no tenemos covers para este Samsung. Escríbenos por WhatsApp y te lo conseguimos.' : selectedCategory === 'covers' && (coverModel || coverColor) ? 'No hay covers con esa combinación.' : onlyOnSale ? 'No hay ofertas en este momento.' : 'Todavía no hay productos en esta sección.'}</p>
                       <button type="button" onClick={() => verSeccion('all')} className="bg-[#8CFF00] text-black font-bold px-4 py-2 rounded-xl">Ver todos los productos</button>
                     </div>
                   )}
@@ -3799,10 +3838,11 @@ COMMIT;
               </label>
               {editingProduct.category === 'covers' && (
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[10px] uppercase font-bold text-gray-400">Modelo de iPhone
-                    <select aria-label="Modelo de iPhone" value={phoneModelOf(editingProduct)} onChange={e => setEditingProduct({ ...editingProduct, phone_model: e.target.value || null })} className="w-full bg-[#0A0D14] text-gray-100 border border-gray-700 rounded-xl px-3 py-2 mt-1">
+                  <label className="block text-[10px] uppercase font-bold text-gray-400">Modelo de teléfono
+                    <select aria-label="Modelo de teléfono" value={phoneModelOf(editingProduct)} onChange={e => setEditingProduct({ ...editingProduct, phone_model: e.target.value || null })} className="w-full bg-[#0A0D14] text-gray-100 border border-gray-700 rounded-xl px-3 py-2 mt-1">
                       <option value="">Sin modelo</option>
-                      {IPHONE_MODELS.map(m => <option key={m} value={m}>{m}</option>)}
+                      <optgroup label="iPhone">{IPHONE_MODELS.map(m => <option key={m} value={m}>{m}</option>)}</optgroup>
+                      <optgroup label="Samsung">{SAMSUNG_MODELS.map(m => <option key={m} value={m}>{m}</option>)}</optgroup>
                     </select>
                   </label>
                   <label className="block text-[10px] uppercase font-bold text-gray-400">Color
